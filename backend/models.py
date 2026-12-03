@@ -320,3 +320,66 @@ class SetRecord(Base):
     # Relationships
     exercise_record = relationship("ExerciseRecord", back_populates="set_records")
 
+
+
+# Studies are owned by a user and independent of the daily habit replacement flow.
+class StudyTopic(Base):
+    __tablename__ = "study_topics"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    subject = Column(String(100), nullable=False, default="")
+    source = Column(String(2000), nullable=False, default="")
+    notes = Column(String, nullable=False, default="")
+    archived = Column(Boolean, nullable=False, default=False)
+    initial_review_date = Column(Date, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    sessions = relationship("StudySession", cascade="all, delete-orphan", back_populates="topic")
+    attachments = relationship("StudyAttachment", cascade="all, delete-orphan", back_populates="topic")
+
+
+class StudySession(Base):
+    __tablename__ = "study_sessions"
+
+    id = Column(Integer, primary_key=True)
+    topic_id = Column(Integer, ForeignKey("study_topics.id"), nullable=False, index=True)
+    studied_on = Column(Date, nullable=False, index=True)
+    duration_minutes = Column(Integer, nullable=False)
+    result = Column(String(10), nullable=False)
+    interval_days = Column(Integer, nullable=False)
+    notes = Column(String, nullable=False, default="")
+    knowledge_gaps = Column(String, nullable=False, default="")
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    topic = relationship("StudyTopic", back_populates="sessions")
+    review_schedule = relationship("StudyReviewSchedule", back_populates="session", uselist=False,
+                                   cascade="all, delete-orphan")
+
+    @property
+    def scheduling_mode(self):
+        # Existing sessions retain their manually chosen intervals.
+        return self.review_schedule.mode if self.review_schedule else "manual"
+
+
+
+class StudyAttachment(Base):
+    __tablename__ = "study_attachments"
+
+    id = Column(Integer, primary_key=True)
+    topic_id = Column(Integer, ForeignKey("study_topics.id"), nullable=False, index=True)
+    session_id = Column(Integer, ForeignKey("study_sessions.id"), nullable=True, index=True)
+    filename = Column(String(255), nullable=False)
+    storage_name = Column(String(80), nullable=False, unique=True)
+    content_type = Column(String(50), nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    topic = relationship("StudyTopic", back_populates="attachments")
+
+
+class StudyReviewSchedule(Base):
+    __tablename__ = "study_review_schedules"
+
+    session_id = Column(Integer, ForeignKey("study_sessions.id"), primary_key=True)
+    mode = Column(String(16), nullable=False)
+    algorithm_version = Column(String(32), nullable=False, default="fsrs-6/6.3.4")
+    session = relationship("StudySession", back_populates="review_schedule")

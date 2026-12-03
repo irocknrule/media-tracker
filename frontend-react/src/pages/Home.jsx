@@ -92,6 +92,12 @@ export default function Home() {
         <div style={styles.navigationSection}>
           <h2 style={styles.sectionTitle}>Navigate</h2>
           <div style={styles.navGrid}>
+            <button type="button" style={{ ...styles.navCard, textAlign: 'left', color: 'inherit', font: 'inherit' }} onClick={() => navigate('/studies')}>
+              <div style={styles.navIcon}>🧠</div>
+              <h3 style={styles.navTitle}>Active Recall Studies</h3>
+              <p style={styles.navDescription}>Review topics, log recall sessions, and keep PDF and image notes</p>
+            </button>
+
             <div
               style={{
                 ...styles.navCard,

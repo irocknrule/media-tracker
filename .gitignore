@@ -67,3 +67,7 @@ obsidian/
 # Temporary test files
 test_exercise_images.html
 
+
+# Private study notes and attachments
+data/study_uploads/
+backups/*.zip

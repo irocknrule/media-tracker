@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from typing import List
 
 from backend.routers import auth, movies, tv_shows, books, music, analytics, search, habits, portfolio, allocation, workouts, fire, internet_usage
+from backend.routers import studies
 from backend.database import get_db, engine
 from backend.models import Base
 from backend.schemas import BookYearStat
@@ -36,6 +37,7 @@ app.add_middleware(
 
 # Include routers
 app.include_router(auth.router)
+app.include_router(studies.router)
 app.include_router(movies.router)
 app.include_router(tv_shows.router)
 app.include_router(books.router)

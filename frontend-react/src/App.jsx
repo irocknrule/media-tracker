@@ -12,6 +12,7 @@ import Workouts from './pages/Workouts';
 import Portfolio from './pages/Portfolio';
 import Fire from './pages/Fire';
 import InternetUsage from './pages/InternetUsage';
+import Studies from './pages/Studies';
 
 function PrivateRoute({ children }) {
   const { isAuthenticated, loading } = useAuth();
@@ -41,6 +42,7 @@ function PrivateRoute({ children }) {
 function AppRoutes() {
   return (
     <Routes>
+      <Route path="/studies" element={<PrivateRoute><Studies /></PrivateRoute>} />
       <Route path="/login" element={<Login />} />
       <Route
         path="/"

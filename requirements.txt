@@ -14,3 +14,6 @@ yfinance>=0.2.40
 pyyaml>=6.0.1
 Pillow>=10.0.0
 pytesseract>=0.3.10
+
+# Adaptive active recall review scheduling
+fsrs==6.3.4

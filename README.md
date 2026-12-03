@@ -2,6 +2,12 @@
 
 A secure local media tracking application to track Movies, TV Shows, Books, Music, and Daily Habits throughout the year with comprehensive analytics and year-over-year comparisons.
 
+## Active Recall Studies
+
+The React app includes **Active Recall Studies** on the Home page (`/studies`).
+Create topics, record recall sessions, schedule reviews, and upload private PDF/JPG/PNG notes.
+See [the Studies guide](docs/STUDIES.md) for usage, storage, backups, and verification.
+
 ## Features
 
 - **Media Tracking**: Track Movies, TV Shows, Books, and Music (albums, records, bands)
