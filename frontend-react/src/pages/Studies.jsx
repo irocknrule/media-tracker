@@ -42,6 +42,7 @@ export default function Studies() {
   const [editingSessionId, setEditingSessionId] = useState(null);
   const [uploadSessionId, setUploadSessionId] = useState('');
   const [preview, setPreview] = useState(null);
+  const [textEditor, setTextEditor] = useState(null);
   const [confirmation, setConfirmation] = useState(null);
   const fileInput = useRef(null);
   const suggested = reviewOptions?.options[sessionForm.result];
@@ -103,7 +104,7 @@ export default function Studies() {
   };
   const choose = id => {
     setSelectedId(id); setSessionForm(newSession()); setEditingSessionId(null);
-    setUploadSessionId(''); setTopicForm(null); setError(''); setNotice('');
+    setUploadSessionId(''); setTopicForm(null); setTextEditor(null); setError(''); setNotice('');
   };
   const saveTopic = e => {
     e.preventDefault();
@@ -156,6 +157,35 @@ export default function Studies() {
       setError(message);
     } finally { setBusy(false); }
   };
+  const writeAnswerKey = () => {
+    setTextEditor({ id: null, filename: 'answer-key.txt', text: '', sessionId: uploadSessionId });
+    document.getElementById('study-answer-keys')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const editAnswerKey = async attachment => {
+    setBusy(true); setError('');
+    try {
+      const blob = await service.file(attachment.id);
+      const text = await blob.text();
+      if (text.length > 50000) throw new Error('This file is too long for the editor. Download and edit the original file instead.');
+      setTextEditor({ id: attachment.id, filename: attachment.filename, text, sessionId: attachment.session_id || '' });
+      document.getElementById('study-answer-keys')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (err) { setError(getErrorMessage(err)); }
+    finally { setBusy(false); }
+  };
+  const saveAnswerKey = e => {
+    e.preventDefault();
+    if (!textEditor.text.trim()) { setError('Enter your answers before saving.'); return; }
+    run(async () => {
+      if (textEditor.id) await service.updateTextAnswer(textEditor.id, textEditor.text);
+      else {
+        let filename = textEditor.filename.trim() || 'answer-key.txt';
+        if (!filename.toLowerCase().endsWith('.txt')) filename += '.txt';
+        const file = new File([textEditor.text], filename, { type: 'text/plain' });
+        await service.upload(selectedId, file, textEditor.sessionId);
+      }
+      setTextEditor(null);
+    }, 'Answer key saved. Open Preview when you are ready to check your answers.');
+  };
   const askDelete = (message, action) => setConfirmation({ message, action });
   const shown = topics.filter(t =>
     (tab === 'due' ? !t.archived && t.next_review_date <= today : tab === 'archived' ? t.archived : !t.archived) &&
@@ -184,7 +214,7 @@ export default function Studies() {
         <label>Source or reference<input maxLength={2000} value={topicForm.source} onChange={e => topicField('source', e.target.value)} placeholder="Book, chapter, course, or URL" /></label>
         <label>Topic notes<textarea rows={4} maxLength={50000} value={topicForm.notes} onChange={e => topicField('notes', e.target.value)} /></label>
         {editingTopicId && <small>Log your first study session to get a suggested review date. Later sessions adjust the schedule automatically.</small>}
-        <small>Save the topic first, then use Upload notes or answer key. Supports PDF, JPG, PNG, and TXT.</small>
+        <small>Save the topic first, then use Upload notes or answer key. Supports PDF, JPG, PNG, and TXT. You can also type an answer key directly.</small>
         <div className="study-actions"><button className="primary" type="submit">{busy ? 'Saving…' : 'Save topic'}</button><button type="button" onClick={() => setTopicForm(null)}>Cancel</button></div>
       </fieldset>
     </form></section>}
@@ -210,13 +240,24 @@ export default function Studies() {
           {!selected.session_count && <p>Log your initial study below to get the first suggested review date.</p>}
           {selected.source && <p className="study-preserve"><strong>Source:</strong> {selected.source}</p>}
           {selected.notes && <p className="study-preserve">{selected.notes}</p>}
-          <div className="study-actions"><button className="primary" disabled={busy || detailLoading} onClick={() => { setUploadSessionId(''); fileInput.current?.click(); }}>Upload notes or answer key</button><button disabled={busy} onClick={() => run(() => service.updateTopic(selected.id, { ...topicPayload(selected), archived: !selected.archived }), selected.archived ? 'Topic restored.' : 'Topic archived.')}>{selected.archived ? 'Restore topic' : 'Archive topic'}</button>
+          <div className="study-actions"><button className="primary" disabled={busy || detailLoading} onClick={() => { setUploadSessionId(''); fileInput.current?.click(); }}>Upload notes or answer key</button><button disabled={busy || detailLoading} onClick={writeAnswerKey}>Type answer key</button><button disabled={busy} onClick={() => run(() => service.updateTopic(selected.id, { ...topicPayload(selected), archived: !selected.archived }), selected.archived ? 'Topic restored.' : 'Topic archived.')}>{selected.archived ? 'Restore topic' : 'Archive topic'}</button>
             <button className="danger" disabled={busy} onClick={() => askDelete('Delete this topic, all its sessions, and every attached file? This cannot be undone.', () => run(async () => { await service.deleteTopic(selected.id); setSelectedId(null); setTopicForm(null); }, 'Topic deleted.'))}>Delete topic</button></div>
         </section>
-        <section className="study-panel"><h2>Notes & answer keys</h2><p>Upload your answer keys here and open them after attempting recall. PDF, JPG, PNG, or TXT · Up to 20 MB per file.</p>
+        <section className="study-panel" id="study-answer-keys"><h2>Notes & answer keys</h2><p>Type an answer key or upload a file. Open saved answers after attempting recall. PDF, JPG, PNG, or TXT · Up to 20 MB per file.</p>
           <div className="study-upload"><label>Attach to<select value={uploadSessionId} disabled={busy || detailLoading} onChange={e => setUploadSessionId(e.target.value)}><option value="">Topic notes</option>{sessions.map(s => <option key={s.id} value={s.id}>{displayDate(s.studied_on)} · {s.result} · {s.duration_minutes} min · #{s.id}</option>)}</select></label>
-            <input ref={fileInput} aria-label="Upload study notes or answer keys" type="file" accept=".pdf,.jpg,.jpeg,.png,.txt" multiple hidden onChange={upload} /><button className="primary" disabled={busy || detailLoading} onClick={() => fileInput.current?.click()}>{busy ? 'Working…' : 'Upload files'}</button></div>
-          {detailLoading ? <p>Loading attachments…</p> : !attachments.length ? <p className="study-empty">No files yet. Upload a TXT answer key, PDF, or photo of your notes. Files stay closed until you choose Preview.</p> : <ul className="study-files">{attachments.map(a => <li key={a.id}><div><strong>{a.filename}</strong><small>{(a.size_bytes / 1024 / 1024).toFixed(2)} MB · {a.session_id ? `Session #${a.session_id}` : 'Topic notes'}</small></div><div className="study-actions"><button disabled={busy} onClick={() => openFile(a, true)}>Preview</button><button disabled={busy} onClick={() => openFile(a, false)}>Download</button><button className="danger" disabled={busy} onClick={() => askDelete(`Permanently delete ${a.filename}?`, () => run(() => service.deleteAttachment(a.id), 'Attachment deleted.'))}>Delete</button></div></li>)}</ul>}
+            <input ref={fileInput} aria-label="Upload study notes or answer keys" type="file" accept=".pdf,.jpg,.jpeg,.png,.txt" multiple hidden onChange={upload} /><button className="primary" disabled={busy || detailLoading} onClick={() => fileInput.current?.click()}>{busy ? 'Working…' : 'Upload files'}</button><button disabled={busy || detailLoading} onClick={writeAnswerKey}>Type answer key</button></div>
+          {textEditor && <form className="study-answer-editor" onSubmit={saveAnswerKey}>
+            <h3>{textEditor.id ? 'Edit answer key' : 'Type your answer key'}</h3>
+            <fieldset className="study-fields" disabled={busy}>
+              <label>Answer key name<input required maxLength={200} value={textEditor.filename} disabled={!!textEditor.id} onChange={e => setTextEditor(f => ({ ...f, filename: e.target.value }))} /></label>
+              {!textEditor.id && <label>Save answer key to<select value={textEditor.sessionId} onChange={e => setTextEditor(f => ({ ...f, sessionId: e.target.value }))}><option value="">Topic notes</option>{sessions.map(s => <option key={s.id} value={s.id}>{displayDate(s.studied_on)} · Session #{s.id}</option>)}</select></label>}
+              <label>Answers / answer key<textarea autoFocus required rows={8} maxLength={50000} value={textEditor.text} onChange={e => setTextEditor(f => ({ ...f, text: e.target.value }))} placeholder="Type or paste your reference answers here…" /></label>
+              <small>{textEditor.text.length.toLocaleString()} / 50,000 characters. Saved as a downloadable TXT note; answers stay hidden until Preview or Edit.</small>
+              <div className="study-actions"><button type="submit" className="primary">{busy ? 'Saving…' : 'Save answer key'}</button><button type="button" onClick={() => setTextEditor(null)}>Cancel</button></div>
+            </fieldset>
+          </form>}
+
+          {detailLoading ? <p>Loading attachments…</p> : !attachments.length ? <p className="study-empty">No answer keys yet. Type your answers above or upload a TXT file, PDF, or photo. Files stay closed until you choose Preview.</p> : <ul className="study-files">{attachments.map(a => <li key={a.id}><div><strong>{a.filename}</strong><small>{(a.size_bytes / 1024 / 1024).toFixed(2)} MB · {a.session_id ? `Session #${a.session_id}` : 'Topic notes'}</small></div><div className="study-actions"><button disabled={busy} onClick={() => openFile(a, true)}>Preview</button>{a.content_type === 'text/plain' && <button disabled={busy} onClick={() => editAnswerKey(a)}>Edit text</button>}<button disabled={busy} onClick={() => openFile(a, false)}>Download</button><button className="danger" disabled={busy} onClick={() => askDelete(`Permanently delete ${a.filename}?`, () => run(async () => { await service.deleteAttachment(a.id); if (textEditor?.id === a.id) setTextEditor(null); }, 'Attachment deleted.'))}>Delete</button></div></li>)}</ul>}
         </section>
         <section className="study-panel"><h2>{editingSessionId ? 'Edit recall session' : 'Log a recall session'}</h2><p>Try recalling without your notes first, then record what was missing.</p>
           <form onSubmit={saveSession}><fieldset className="study-fields" disabled={busy || detailLoading}>
@@ -241,7 +282,7 @@ export default function Studies() {
         <section className="study-panel"><h2>Recall history</h2>{detailLoading ? <p>Loading sessions…</p> : !sessions.length ? <p className="study-empty">Your first session starts the story.</p> : sessions.map(s => <article className="study-session" key={s.id}>
           <div className="study-section-heading"><h3>{displayDate(s.studied_on)} <span className={`study-badge ${s.result}`}>{s.result}</span></h3><span>{s.duration_minutes} min · {s.scheduling_mode === 'automatic' ? 'Suggested interval' : 'Manual interval'} {s.interval_days} day{s.interval_days === 1 ? '' : 's'}</span></div>
           {s.knowledge_gaps && <p className="study-preserve"><strong>Knowledge gaps:</strong> {s.knowledge_gaps}</p>}{s.notes && <p className="study-preserve">{s.notes}</p>}
-          <div className="study-actions"><button disabled={busy} onClick={() => { setEditingSessionId(s.id); setSessionForm({ studied_on: s.studied_on, duration_minutes: s.duration_minutes, result: s.result, scheduling_mode: s.scheduling_mode, interval_days: s.interval_days, notes: s.notes, knowledge_gaps: s.knowledge_gaps }); }}>Edit session</button><button className="danger" disabled={busy} onClick={() => askDelete('Delete this session and its attachments? The review schedule will be recalculated.', () => run(async () => { await service.deleteSession(selectedId, s.id); setEditingSessionId(null); setSessionForm(newSession()); setUploadSessionId(''); }, 'Session deleted.'))}>Delete session</button></div>
+          <div className="study-actions"><button disabled={busy} onClick={() => { setEditingSessionId(s.id); setSessionForm({ studied_on: s.studied_on, duration_minutes: s.duration_minutes, result: s.result, scheduling_mode: s.scheduling_mode, interval_days: s.interval_days, notes: s.notes, knowledge_gaps: s.knowledge_gaps }); }}>Edit session</button><button className="danger" disabled={busy} onClick={() => askDelete('Delete this session and its attachments? The review schedule will be recalculated.', () => run(async () => { await service.deleteSession(selectedId, s.id); setEditingSessionId(null); setSessionForm(newSession()); setUploadSessionId(''); setTextEditor(null); }, 'Session deleted.'))}>Delete session</button></div>
         </article>)}</section>
       </>}</div>
     </div>}

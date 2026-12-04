@@ -76,3 +76,5 @@
 .study-suggestion strong { line-height: 1.6; }
 
 .study-text-preview { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 65vh; padding: 20px; border: 1px solid #c5cfdf; border-radius: 6px; background: #f8fafc; font-size: .95rem; line-height: 1.7; }
+
+.study-answer-editor { margin: 20px 0; padding: 20px; border: 1px solid #bed5f4; border-radius: 8px; background: #f8fbff; }

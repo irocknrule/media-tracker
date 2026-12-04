@@ -24,5 +24,6 @@ export const studyService = {
   file: (id, preview = false) => api.get(`/studies/attachments/${id}/file`, {
     params: { preview }, responseType: 'blob',
   }).then(r => r.data),
+  updateTextAnswer: (id, text) => api.put(`/studies/attachments/${id}/text`, { text }).then(r => r.data),
   deleteAttachment: id => api.delete(`/studies/attachments/${id}`),
 };

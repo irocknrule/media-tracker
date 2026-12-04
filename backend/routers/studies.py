@@ -1,4 +1,5 @@
 """Authenticated, user-owned study tracking and private PDF/image/text storage."""
+import io
 import logging
 import os
 import tempfile
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 from backend.database import get_db
 from backend.models import StudyAttachment, StudySession, StudyTopic, StudyReviewSchedule, User
 from backend.routers.auth import get_current_user
-from backend.study_schemas import AttachmentResponse, SessionInput, SessionResponse, TopicInput, TopicResponse, ReviewOptionsResponse
+from backend.study_schemas import AttachmentResponse, SessionInput, SessionResponse, TopicInput, TopicResponse, ReviewOptionsResponse, TextAnswerInput
 from backend.study_scheduler import recalculate_intervals, review_options
 
 router = APIRouter(prefix='/studies', tags=['studies'])
@@ -230,6 +231,10 @@ def identify_file(path, filename=''):
 
 @router.post('/topics/{topic_id}/attachments', response_model=AttachmentResponse, status_code=201)
 async def upload_attachment(topic_id: int, file: UploadFile = File(...), session_id: Optional[int] = Form(None), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return await store_attachment(topic_id, file, session_id, db, user)
+
+
+async def store_attachment(topic_id, file, session_id, db, user, existing=None):
     topic = owned_topic(db, user, topic_id)
     if session_id is not None:
         owned_session(db, topic, session_id)
@@ -254,12 +259,21 @@ async def upload_attachment(topic_id: int, file: UploadFile = File(...), session
         # The supplied name is display metadata only, never a filesystem path.
         filename = (file.filename or 'notes').replace('\\', '/').rsplit('/', 1)[-1]
         filename = ''.join(c for c in filename if c.isprintable()).strip()[:240] or 'notes' + extension
-        attachment = StudyAttachment(topic_id=topic.id, session_id=session_id, filename=filename,
-                                     storage_name=storage_name, content_type=content_type, size_bytes=size)
-        db.add(attachment)
+        old_name = existing.storage_name if existing is not None else None
+        if existing is None:
+            attachment = StudyAttachment(topic_id=topic.id, session_id=session_id, filename=filename,
+                                         storage_name=storage_name, content_type=content_type, size_bytes=size)
+            db.add(attachment)
+        else:
+            attachment = existing
+            attachment.storage_name = storage_name
+            attachment.content_type = content_type
+            attachment.size_bytes = size
         db.flush()
         response = AttachmentResponse.model_validate(attachment)
         db.commit()
+        if old_name:
+            remove_files([old_name])
         return response
     except Exception:
         db.rollback()
@@ -278,6 +292,16 @@ def owned_attachment(db, user, attachment_id):
     if attachment is None:
         raise HTTPException(404, 'Attachment not found')
     return attachment
+
+
+@router.put('/attachments/{attachment_id}/text', response_model=AttachmentResponse)
+async def update_text_answer(attachment_id: int, data: TextAnswerInput,
+                             db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    attachment = owned_attachment(db, user, attachment_id)
+    if attachment.content_type != 'text/plain':
+        raise HTTPException(415, 'Only TXT answer keys can be edited as text.')
+    file = UploadFile(file=io.BytesIO(data.text.encode('utf-8')), filename='answer-key.txt')
+    return await store_attachment(attachment.topic_id, file, attachment.session_id, db, user, existing=attachment)
 
 
 @router.get('/attachments/{attachment_id}/file')

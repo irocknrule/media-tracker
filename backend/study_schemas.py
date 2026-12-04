@@ -90,3 +90,18 @@ class TopicResponse(TopicInput):
     session_count: int
     total_minutes: int
     created_at: datetime
+
+
+class TextAnswerInput(BaseModel):
+    text: str = Field(min_length=1, max_length=50000)
+
+    @field_validator('text')
+    @classmethod
+    def valid_text(cls, value):
+        if not value.strip():
+            raise ValueError('Enter an answer key before saving')
+        try:
+            value.encode('utf-8')
+        except UnicodeEncodeError:
+            raise ValueError('Use valid Unicode text')
+        return value

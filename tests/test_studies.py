@@ -365,6 +365,48 @@ class StudiesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.request('DELETE', f"/studies/topics/{topic['id']}/sessions/{session['id']}"))[0], 204)
         self.assertEqual(list(Path(self.temp.name).iterdir()), [])
 
+    async def test_edit_typed_answer_keeps_identity_and_session_link(self):
+        topic = await self.topic(); session = await self.session(topic['id'])
+        _, key, _ = await self.upload(topic['id'], b'Original answer', 'my-answers.txt', session_id=session['id'])
+        old_files = set(Path(self.temp.name).iterdir())
+        answer = 'Updated answer: café and λ.\n<b>Plain text</b>\n'
+        status, edited, _ = await self.request('PUT', f"/studies/attachments/{key['id']}/text", {'text': answer})
+        self.assertEqual(status, 200, edited)
+        for field in ['id', 'topic_id', 'session_id', 'filename', 'created_at']:
+            self.assertEqual(edited[field], key[field])
+        self.assertEqual(edited['size_bytes'], len(answer.encode('utf-8')))
+        self.assertEqual(len(list(Path(self.temp.name).iterdir())), 1)
+        self.assertTrue(all(not path.exists() for path in old_files))
+        _, content, _ = await self.request('GET', f"/studies/attachments/{key['id']}/file")
+        self.assertEqual(content, answer.encode('utf-8'))
+        _, files, _ = await self.request('GET', f"/studies/topics/{topic['id']}/attachments")
+        self.assertEqual(len(files), 1)
+
+    async def test_text_editor_authentication_and_validation(self):
+        topic = await self.topic()
+        _, key, _ = await self.upload(topic['id'], b'Original', 'answers.txt')
+        path = f"/studies/attachments/{key['id']}/text"
+        for user, expected in [(None, 401), ('bob', 404)]:
+            self.assertEqual((await self.request('PUT', path, {'text': 'Updated'}, user=user))[0], expected)
+        for value in ['', '   \n', 'x' * 50001]:
+            self.assertEqual((await self.request('PUT', path, {'text': value}))[0], 422)
+        self.assertEqual((await self.request('PUT', path, {'text': 'binary\x00data'}))[0], 415)
+        _, pdf, _ = await self.upload(topic['id'], b'%PDF-1.4\n%%EOF')
+        self.assertEqual((await self.request('PUT', f"/studies/attachments/{pdf['id']}/text", {'text': 'Updated'}))[0], 415)
+        self.assertEqual((await self.request('GET', f"/studies/attachments/{key['id']}/file"))[1], b'Original')
+        self.assertEqual(len(list(Path(self.temp.name).iterdir())), 2)
+
+    async def test_failed_text_edit_preserves_original_file_and_metadata(self):
+        topic = await self.topic()
+        _, key, _ = await self.upload(topic['id'], b'Keep original', 'answers.txt')
+        original_files = set(Path(self.temp.name).iterdir())
+        from sqlalchemy.orm import Session
+        with patch.object(Session, 'commit', side_effect=RuntimeError('simulated failure')):
+            with self.assertRaises(RuntimeError):
+                await self.request('PUT', f"/studies/attachments/{key['id']}/text", {'text': 'Replacement'})
+        self.assertEqual(set(Path(self.temp.name).iterdir()), original_files)
+        self.assertEqual((await self.request('GET', f"/studies/attachments/{key['id']}/file"))[1], b'Keep original')
+
     async def test_missing_file_and_individual_attachment_deletion(self):
         topic = await self.topic()
         _, a, _ = await self.upload(topic['id'], b'%PDF-1.4\n%%EOF')
