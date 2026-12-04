@@ -10,6 +10,11 @@ const localDate = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const displayDate = value => value ? new Date(`${value}T12:00:00`).toLocaleDateString() : 'Never';
+const sourceLink = value => {
+  try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) ? url : null; }
+  catch { return null; }
+};
+const readableDate = value => value ? new Date(`${value}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not studied yet';
 const newTopic = () => ({ title: '', subject: '', source: '', notes: '', archived: false, initial_review_date: localDate() });
 const newSession = () => ({ studied_on: localDate(), duration_minutes: 20, result: 'good', scheduling_mode: 'automatic', interval_days: 7, notes: '', knowledge_gaps: '' });
 const resultLabels = { again: 'Again — could not recall', hard: 'Hard — recalled with difficulty', good: 'Good — recalled with some effort', easy: 'Easy — recalled confidently' };
@@ -47,6 +52,7 @@ export default function Studies() {
   const fileInput = useRef(null);
   const suggested = reviewOptions?.options[sessionForm.result];
   const selected = topics.find(t => t.id === selectedId);
+  const topicSource = sourceLink(selected?.source);
 
   useEffect(() => {
     let active = true;
@@ -234,14 +240,20 @@ export default function Studies() {
         </button>)}
       </section>
       <div className="study-detail">{!selected ? <section className="study-panel study-empty"><h2>Make room for what sticks.</h2><p>Select a topic to log recall, review your history, or open your notes.</p></section> : <>
-        <section className="study-panel"><div className="study-section-heading"><div><span className="study-subject">{selected.subject || 'General'}</span><h2>{selected.title}</h2></div><button disabled={busy} onClick={() => { setEditingTopicId(selected.id); setTopicForm(topicPayload(selected)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Edit topic</button></div>
-          <p>Next review: <strong>{displayDate(selected.next_review_date)}</strong> · Last studied: {displayDate(selected.last_studied_on)}</p>
-          {!selected.archived && selected.next_review_date < today && <p className="study-overdue">This topic is overdue. Review when you can; the next suggestion will use your actual study date and recall result.</p>}
-          {!selected.session_count && <p>Log your initial study below to get the first suggested review date.</p>}
-          {selected.source && <p className="study-preserve"><strong>Source:</strong> {selected.source}</p>}
-          {selected.notes && <p className="study-preserve">{selected.notes}</p>}
-          <div className="study-actions"><button className="primary" disabled={busy || detailLoading} onClick={() => { setUploadSessionId(''); fileInput.current?.click(); }}>Upload notes or answer key</button><button disabled={busy || detailLoading} onClick={writeAnswerKey}>Type answer key</button><button disabled={busy} onClick={() => run(() => service.updateTopic(selected.id, { ...topicPayload(selected), archived: !selected.archived }), selected.archived ? 'Topic restored.' : 'Topic archived.')}>{selected.archived ? 'Restore topic' : 'Archive topic'}</button>
-            <button className="danger" disabled={busy} onClick={() => askDelete('Delete this topic, all its sessions, and every attached file? This cannot be undone.', () => run(async () => { await service.deleteTopic(selected.id); setSelectedId(null); setTopicForm(null); }, 'Topic deleted.'))}>Delete topic</button></div>
+        <section className="study-panel study-topic-overview" aria-label="Topic overview">
+          <div className="study-section-heading study-topic-heading"><div><span className="study-subject">{selected.subject || 'General'}</span><h2>{selected.title}</h2></div><button disabled={busy} onClick={() => { setEditingTopicId(selected.id); setTopicForm(topicPayload(selected)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Edit topic</button></div>
+          <dl className="study-topic-dates">
+            <div><dt>Next review</dt><dd className={!selected.archived && selected.next_review_date < today ? 'study-overdue' : ''}>{readableDate(selected.next_review_date)}</dd></div>
+            <div><dt>Last studied</dt><dd>{readableDate(selected.last_studied_on)}</dd></div>
+          </dl>
+          {!selected.archived && selected.next_review_date < today && <p className="study-topic-guidance study-overdue">Overdue — review when you can. Your next suggestion will account for the delay.</p>}
+          {!selected.session_count && <p className="study-topic-guidance">Complete your first recall session below to get a suggested review date.</p>}
+          {selected.source && <div className="study-topic-source"><span className="study-topic-label">Source</span>{topicSource ? <div><a href={topicSource.href} target="_blank" rel="noreferrer" title={selected.source}>{/(^|\.)(youtube\.com|youtu\.be)$/.test(topicSource.hostname) ? 'Watch lecture' : 'Open study material'} <span aria-hidden="true">↗</span></a><span className="study-source-host">{topicSource.hostname.replace(/^www\./, '')}</span></div> : <p>{selected.source}</p>}</div>}
+          {selected.notes && <section className="study-topic-prompts" aria-label="Recall prompts and notes"><h3>Recall prompts & notes</h3><div className="study-topic-prompt-text">{selected.notes}</div></section>}
+          <footer className="study-topic-footer">
+            <div className="study-actions"><button className="primary" disabled={busy || detailLoading} onClick={() => { setUploadSessionId(''); fileInput.current?.click(); }}>Upload notes or answer key</button><button disabled={busy || detailLoading} onClick={writeAnswerKey}>Type answer key</button></div>
+            <div className="study-actions study-topic-manage"><button disabled={busy} onClick={() => run(() => service.updateTopic(selected.id, { ...topicPayload(selected), archived: !selected.archived }), selected.archived ? 'Topic restored.' : 'Topic archived.')}>{selected.archived ? 'Restore topic' : 'Archive topic'}</button><button className="danger" disabled={busy} onClick={() => askDelete('Delete this topic, all its sessions, and every attached file? This cannot be undone.', () => run(async () => { await service.deleteTopic(selected.id); setSelectedId(null); setTopicForm(null); }, 'Topic deleted.'))}>Delete topic</button></div>
+          </footer>
         </section>
         <section className="study-panel" id="study-answer-keys"><h2>Notes & answer keys</h2><p>Type an answer key or upload a file. Open saved answers after attempting recall. PDF, JPG, PNG, or TXT · Up to 20 MB per file.</p>
           <div className="study-upload"><label>Attach to<select value={uploadSessionId} disabled={busy || detailLoading} onChange={e => setUploadSessionId(e.target.value)}><option value="">Topic notes</option>{sessions.map(s => <option key={s.id} value={s.id}>{displayDate(s.studied_on)} · {s.result} · {s.duration_minutes} min · #{s.id}</option>)}</select></label>
