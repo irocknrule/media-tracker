@@ -319,6 +319,52 @@ class StudiesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 201)
         self.assertLess(entry['interval_days'], 3650)
 
+    async def test_txt_upload_preview_download_preserves_original_bytes(self):
+        topic = await self.topic()
+        variants = [
+            b'Q: What does temperature change?\nA: Token probabilities.\n',
+            b'\xef\xbb\xbfAnswer key\r\nTabs:\tkept\r\n',
+            'Notes: café, 日本語, λ\n<b>This is plain text, not markup.</b>'.encode('utf-8'),
+        ]
+        for index, original in enumerate(variants):
+            status, attachment, _ = await self.upload(topic['id'], original, f'answer-key-{index}.TXT')
+            self.assertEqual(status, 201, attachment)
+            self.assertEqual(attachment['content_type'], 'text/plain')
+            self.assertEqual(attachment['size_bytes'], len(original))
+            for preview in [False, True]:
+                status, content, headers = await self.request('GET', f"/studies/attachments/{attachment['id']}/file", query={'preview': str(preview).lower()})
+                self.assertEqual(status, 200)
+                self.assertEqual(content, original)
+                self.assertEqual(headers[b'content-type'], b'text/plain; charset=utf-8')
+                self.assertEqual(headers[b'x-content-type-options'], b'nosniff')
+                self.assertIn(b'inline;' if preview else b'attachment;', headers[b'content-disposition'])
+            self.assertEqual((await self.request('GET', f"/studies/attachments/{attachment['id']}/file", user='bob'))[0], 404)
+        self.assertEqual(len(list(Path(self.temp.name).iterdir())), len(variants))
+        self.assertEqual((await self.request('DELETE', f"/studies/topics/{topic['id']}"))[0], 204)
+        self.assertEqual(list(Path(self.temp.name).iterdir()), [])
+
+    async def test_invalid_txt_files_are_rejected_without_leaving_uploads(self):
+        topic = await self.topic()
+        for content in [b'\xff\xfeinvalid', b'fake binary\x00data', b'escape\x1bcontrol', b'delete\x7fcontrol']:
+            status, _, _ = await self.upload(topic['id'], content, 'answer-key.txt')
+            self.assertEqual(status, 415)
+        self.assertEqual((await self.upload(topic['id'], b'', 'empty.txt'))[0], 400)
+        self.assertEqual((await self.upload(topic['id'], b'plain text', 'wrong.pdf'))[0], 415)
+        with patch.object(studies, 'MAX_FILE_BYTES', 10):
+            self.assertEqual((await self.upload(topic['id'], b'a' * 11, 'large.txt'))[0], 413)
+        self.assertEqual(list(Path(self.temp.name).iterdir()), [])
+
+    async def test_session_txt_attachment_is_listed_and_deleted_with_session(self):
+        topic = await self.topic()
+        session = await self.session(topic['id'])
+        status, attachment, _ = await self.upload(topic['id'], b'Answer key', 'answers.txt', session_id=session['id'])
+        self.assertEqual(status, 201)
+        self.assertEqual(attachment['session_id'], session['id'])
+        _, files, _ = await self.request('GET', f"/studies/topics/{topic['id']}/attachments")
+        self.assertEqual([file['id'] for file in files], [attachment['id']])
+        self.assertEqual((await self.request('DELETE', f"/studies/topics/{topic['id']}/sessions/{session['id']}"))[0], 204)
+        self.assertEqual(list(Path(self.temp.name).iterdir()), [])
+
     async def test_missing_file_and_individual_attachment_deletion(self):
         topic = await self.topic()
         _, a, _ = await self.upload(topic['id'], b'%PDF-1.4\n%%EOF')

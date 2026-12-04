@@ -27,11 +27,11 @@ Automatic/manual metadata lives in a new `study_review_schedules` table; existin
 
 Topics and sessions support editing and deletion. Deleting a session also deletes files attached specifically to it. Deleting a topic permanently removes its sessions and all attachments. The interface asks for confirmation before deletion.
 
-## Notes and attachments
+## Notes and answer keys
 
-Select **Topic notes** or a saved recall session, then **Upload notes**. Multiple files can be selected. Each file may be up to **20 MB**. PDF, JPEG, and PNG are supported; the server checks the file contents. Uploading the same file twice creates two attachments. Files are preserved as originals, with no OCR, conversion, or compression.
+Save a topic and select it from the topic list. Use **Upload notes or answer key** directly below the topic description, or the **Notes & answer keys** panel above the recall form. In that panel, select **Topic notes** or a saved recall session, then **Upload files**. Multiple files can be selected. Each file may be up to **20 MB**. PDF, JPEG, PNG, and plain-text TXT are supported; the server checks the file contents. TXT files must use UTF-8 encoding (an optional UTF-8 BOM is accepted). Binary data and unsupported control characters are rejected. Files keep their original bytes, encoding, and line endings for download. Uploading the same file twice creates two attachments. Files are preserved as originals, with no OCR, conversion, or compression.
 
-Use **Preview** to view an image or PDF, or **Download** to retrieve the original file. If your browser does not support inline PDF viewing, download it instead. Delete an old attachment and upload a new file to replace it.
+Use **Preview** to view an image, PDF, or TXT answer key, or **Download** to retrieve the original file. TXT previews display escaped plain text with preserved line breaks; HTML-like content is never rendered as markup. Keep questions in the visible topic notes and answers in an attachment; attachment contents remain closed until you select **Preview**. If your browser does not support inline PDF viewing, download it instead. Delete an old attachment and upload a new file to replace it.
 
 The Studies API authenticates every request and restricts topics, sessions, and files to their owner. Uploads are not served from a public static directory. Both preview and download use authenticated requests. Users of the older app's shared media records can continue to use those independently; Studies records are per user.
 

@@ -1,4 +1,4 @@
-"""Authenticated, user-owned study tracking and private PDF/image storage."""
+"""Authenticated, user-owned study tracking and private PDF/image/text storage."""
 import logging
 import os
 import tempfile
@@ -198,7 +198,16 @@ def list_attachments(topic_id: int, db: Session = Depends(get_db), user: User = 
     return db.query(StudyAttachment).filter_by(topic_id=topic_id).order_by(StudyAttachment.created_at.desc()).all()
 
 
-def identify_file(path):
+def identify_file(path, filename=''):
+    if Path((filename or '').replace('\\', '/')).suffix.lower() == '.txt':
+        try:
+            text = path.read_bytes().decode('utf-8-sig')
+        except UnicodeDecodeError:
+            raise HTTPException(415, 'TXT files must be saved as UTF-8 plain text.')
+        if any((ord(char) < 32 and char not in '\t\n\r') or 127 <= ord(char) <= 159 for char in text):
+            raise HTTPException(415, 'This TXT file contains binary or unsupported control characters.')
+        return 'text/plain', '.txt'
+
     with path.open('rb') as stream:
         header = stream.read(8)
         if header.startswith(b'%PDF-'):
@@ -216,7 +225,7 @@ def identify_file(path):
             return 'image/png', '.png'
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         pass
-    raise HTTPException(415, 'Upload a valid PDF, JPG, or PNG file.')
+    raise HTTPException(415, 'Upload a valid PDF, JPG, PNG, or UTF-8 TXT file.')
 
 
 @router.post('/topics/{topic_id}/attachments', response_model=AttachmentResponse, status_code=201)
@@ -238,7 +247,7 @@ async def upload_attachment(topic_id: int, file: UploadFile = File(...), session
                 stream.write(chunk)
         if not size:
             raise HTTPException(400, 'The file is empty.')
-        content_type, extension = identify_file(temp_path)
+        content_type, extension = identify_file(temp_path, file.filename)
         storage_name = uuid.uuid4().hex + extension
         final_path = UPLOAD_DIR / storage_name
         temp_path.replace(final_path)

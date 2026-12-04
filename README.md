@@ -5,7 +5,7 @@ A secure local media tracking application to track Movies, TV Shows, Books, Musi
 ## Active Recall Studies
 
 The React app includes **Active Recall Studies** on the Home page (`/studies`).
-Create topics, record recall sessions, schedule reviews, and upload private PDF/JPG/PNG notes.
+Create topics, record recall sessions, schedule reviews, and upload private PDF/JPG/PNG/TXT notes.
 See [the Studies guide](docs/STUDIES.md) for usage, storage, backups, and verification.
 
 ## Features

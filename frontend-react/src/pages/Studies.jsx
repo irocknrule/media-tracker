@@ -142,7 +142,7 @@ export default function Studies() {
     try {
       const blob = await service.file(attachment.id, inline);
       const url = URL.createObjectURL(blob);
-      if (inline) setPreview({ ...attachment, url });
+      if (inline) setPreview({ ...attachment, url, text: attachment.content_type === 'text/plain' ? await blob.text() : null });
       else {
         const a = document.createElement('a'); a.href = url; a.download = attachment.filename;
         document.body.appendChild(a); a.click(); a.remove();
@@ -184,6 +184,7 @@ export default function Studies() {
         <label>Source or reference<input maxLength={2000} value={topicForm.source} onChange={e => topicField('source', e.target.value)} placeholder="Book, chapter, course, or URL" /></label>
         <label>Topic notes<textarea rows={4} maxLength={50000} value={topicForm.notes} onChange={e => topicField('notes', e.target.value)} /></label>
         {editingTopicId && <small>Log your first study session to get a suggested review date. Later sessions adjust the schedule automatically.</small>}
+        <small>Save the topic first, then use Upload notes or answer key. Supports PDF, JPG, PNG, and TXT.</small>
         <div className="study-actions"><button className="primary" type="submit">{busy ? 'Saving…' : 'Save topic'}</button><button type="button" onClick={() => setTopicForm(null)}>Cancel</button></div>
       </fieldset>
     </form></section>}
@@ -195,7 +196,7 @@ export default function Studies() {
         <label>Search topics<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search titles, subjects, or notes" /></label>
         <label>Subject<select value={subject} onChange={e => setSubject(e.target.value)}><option value="">All subjects</option>{[...new Set(topics.map(t => t.subject).filter(Boolean))].sort().map(s => <option key={s}>{s}</option>)}</select></label>
         {loading && <p role="status">Loading topics…</p>}
-        {!loading && !shown.length && <p className="study-empty">{topics.length ? 'No topics in this view. Try All topics or change your filters.' : 'Add a topic to begin. You can attach PDFs and photos of your notes.'}</p>}
+        {!loading && !shown.length && <p className="study-empty">{topics.length ? 'No topics in this view. Try All topics or change your filters.' : 'Add a topic to begin. Save a topic, then upload an answer key, text notes, PDF, or photo.'}</p>}
         {shown.map(topic => <button disabled={busy} key={topic.id} className={`study-topic ${selectedId === topic.id ? 'active' : ''}`} onClick={() => choose(topic.id)}>
           <span className="study-subject">{topic.subject || 'General'}</span><strong>{topic.title}</strong>
           <span className={!topic.archived && topic.next_review_date < today ? 'study-overdue' : ''}>{topic.archived ? 'Archived · ' : topic.next_review_date < today ? 'Overdue · ' : ''}Review {displayDate(topic.next_review_date)}</span>
@@ -209,8 +210,13 @@ export default function Studies() {
           {!selected.session_count && <p>Log your initial study below to get the first suggested review date.</p>}
           {selected.source && <p className="study-preserve"><strong>Source:</strong> {selected.source}</p>}
           {selected.notes && <p className="study-preserve">{selected.notes}</p>}
-          <div className="study-actions"><button disabled={busy} onClick={() => run(() => service.updateTopic(selected.id, { ...topicPayload(selected), archived: !selected.archived }), selected.archived ? 'Topic restored.' : 'Topic archived.')}>{selected.archived ? 'Restore topic' : 'Archive topic'}</button>
+          <div className="study-actions"><button className="primary" disabled={busy || detailLoading} onClick={() => { setUploadSessionId(''); fileInput.current?.click(); }}>Upload notes or answer key</button><button disabled={busy} onClick={() => run(() => service.updateTopic(selected.id, { ...topicPayload(selected), archived: !selected.archived }), selected.archived ? 'Topic restored.' : 'Topic archived.')}>{selected.archived ? 'Restore topic' : 'Archive topic'}</button>
             <button className="danger" disabled={busy} onClick={() => askDelete('Delete this topic, all its sessions, and every attached file? This cannot be undone.', () => run(async () => { await service.deleteTopic(selected.id); setSelectedId(null); setTopicForm(null); }, 'Topic deleted.'))}>Delete topic</button></div>
+        </section>
+        <section className="study-panel"><h2>Notes & answer keys</h2><p>Upload your answer keys here and open them after attempting recall. PDF, JPG, PNG, or TXT · Up to 20 MB per file.</p>
+          <div className="study-upload"><label>Attach to<select value={uploadSessionId} disabled={busy || detailLoading} onChange={e => setUploadSessionId(e.target.value)}><option value="">Topic notes</option>{sessions.map(s => <option key={s.id} value={s.id}>{displayDate(s.studied_on)} · {s.result} · {s.duration_minutes} min · #{s.id}</option>)}</select></label>
+            <input ref={fileInput} aria-label="Upload study notes or answer keys" type="file" accept=".pdf,.jpg,.jpeg,.png,.txt" multiple hidden onChange={upload} /><button className="primary" disabled={busy || detailLoading} onClick={() => fileInput.current?.click()}>{busy ? 'Working…' : 'Upload files'}</button></div>
+          {detailLoading ? <p>Loading attachments…</p> : !attachments.length ? <p className="study-empty">No files yet. Upload a TXT answer key, PDF, or photo of your notes. Files stay closed until you choose Preview.</p> : <ul className="study-files">{attachments.map(a => <li key={a.id}><div><strong>{a.filename}</strong><small>{(a.size_bytes / 1024 / 1024).toFixed(2)} MB · {a.session_id ? `Session #${a.session_id}` : 'Topic notes'}</small></div><div className="study-actions"><button disabled={busy} onClick={() => openFile(a, true)}>Preview</button><button disabled={busy} onClick={() => openFile(a, false)}>Download</button><button className="danger" disabled={busy} onClick={() => askDelete(`Permanently delete ${a.filename}?`, () => run(() => service.deleteAttachment(a.id), 'Attachment deleted.'))}>Delete</button></div></li>)}</ul>}
         </section>
         <section className="study-panel"><h2>{editingSessionId ? 'Edit recall session' : 'Log a recall session'}</h2><p>Try recalling without your notes first, then record what was missing.</p>
           <form onSubmit={saveSession}><fieldset className="study-fields" disabled={busy || detailLoading}>
@@ -232,11 +238,6 @@ export default function Studies() {
             <div className="study-actions"><button className="primary" type="submit" disabled={sessionForm.scheduling_mode === 'automatic' && (suggestionLoading || !suggested)}>{busy ? 'Saving…' : editingSessionId ? 'Save changes' : 'Save recall session'}</button>{editingSessionId && <button type="button" onClick={() => { setEditingSessionId(null); setSessionForm(newSession()); }}>Cancel edit</button>}</div>
           </fieldset></form>
         </section>
-        <section className="study-panel"><h2>Notes & attachments</h2><p>PDF, JPG, or PNG · Up to 20 MB per file · Originals available to download.</p>
-          <div className="study-upload"><label>Attach to<select value={uploadSessionId} disabled={busy || detailLoading} onChange={e => setUploadSessionId(e.target.value)}><option value="">Topic notes</option>{sessions.map(s => <option key={s.id} value={s.id}>{displayDate(s.studied_on)} · {s.result} · {s.duration_minutes} min · #{s.id}</option>)}</select></label>
-            <input ref={fileInput} aria-label="Upload study notes" type="file" accept=".pdf,.jpg,.jpeg,.png" multiple hidden onChange={upload} /><button className="primary" disabled={busy || detailLoading} onClick={() => fileInput.current?.click()}>{busy ? 'Working…' : 'Upload notes'}</button></div>
-          {detailLoading ? <p>Loading attachments…</p> : !attachments.length ? <p className="study-empty">Keep scanned pages, handwritten notes, and PDFs here.</p> : <ul className="study-files">{attachments.map(a => <li key={a.id}><div><strong>{a.filename}</strong><small>{(a.size_bytes / 1024 / 1024).toFixed(2)} MB · {a.session_id ? `Session #${a.session_id}` : 'Topic notes'}</small></div><div className="study-actions"><button disabled={busy} onClick={() => openFile(a, true)}>Preview</button><button disabled={busy} onClick={() => openFile(a, false)}>Download</button><button className="danger" disabled={busy} onClick={() => askDelete(`Permanently delete ${a.filename}?`, () => run(() => service.deleteAttachment(a.id), 'Attachment deleted.'))}>Delete</button></div></li>)}</ul>}
-        </section>
         <section className="study-panel"><h2>Recall history</h2>{detailLoading ? <p>Loading sessions…</p> : !sessions.length ? <p className="study-empty">Your first session starts the story.</p> : sessions.map(s => <article className="study-session" key={s.id}>
           <div className="study-section-heading"><h3>{displayDate(s.studied_on)} <span className={`study-badge ${s.result}`}>{s.result}</span></h3><span>{s.duration_minutes} min · {s.scheduling_mode === 'automatic' ? 'Suggested interval' : 'Manual interval'} {s.interval_days} day{s.interval_days === 1 ? '' : 's'}</span></div>
           {s.knowledge_gaps && <p className="study-preserve"><strong>Knowledge gaps:</strong> {s.knowledge_gaps}</p>}{s.notes && <p className="study-preserve">{s.notes}</p>}
@@ -244,7 +245,7 @@ export default function Studies() {
         </article>)}</section>
       </>}</div>
     </div>}
-    {preview && <div className="study-modal" role="dialog" aria-modal="true" aria-label={`Preview ${preview.filename}`}><section className="study-preview"><div className="study-section-heading"><h2>{preview.filename}</h2><button autoFocus onClick={() => setPreview(null)}>Close preview</button></div>{preview.content_type === 'application/pdf' ? <iframe title={preview.filename} src={preview.url} /> : <img alt={preview.filename} src={preview.url} />}<button disabled={busy} onClick={() => openFile(preview, false)}>Download original</button></section></div>}
+    {preview && <div className="study-modal" role="dialog" aria-modal="true" aria-label={`Preview ${preview.filename}`}><section className="study-preview"><div className="study-section-heading"><h2>{preview.filename}</h2><button autoFocus onClick={() => setPreview(null)}>Close preview</button></div>{preview.content_type === 'text/plain' ? <pre className="study-text-preview" aria-label="Answer key text">{preview.text}</pre> : preview.content_type === 'application/pdf' ? <iframe title={preview.filename} src={preview.url} /> : <img alt={preview.filename} src={preview.url} />}<button disabled={busy} onClick={() => openFile(preview, false)}>Download original</button></section></div>}
     {confirmation && <div className="study-modal" role="dialog" aria-modal="true" aria-label="Confirm deletion"><section className="study-panel study-confirm"><h2>Confirm deletion</h2><p>{confirmation.message}</p><div className="study-actions"><button autoFocus onClick={() => setConfirmation(null)}>Cancel</button><button className="danger" onClick={() => { const action = confirmation.action; setConfirmation(null); action(); }}>Delete permanently</button></div></section></div>}
   </div>;
 }
